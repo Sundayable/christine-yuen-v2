@@ -31,8 +31,8 @@ export function toE164(raw: string | undefined | null): string | null {
 
 /**
  * Send one lead to Sundayable. Phone is required (per the ingest API); email is
- * optional. Failures are logged and swallowed — lead ingest must never break the
- * visitor's form submission (the Sheets webhook is the primary record of truth).
+ * optional. Failures are logged and returned as `ok: false`, so the route can
+ * tell the visitor when nobody received the inquiry.
  */
 export async function sendLeadToSundayable(input: {
   name?: string;
@@ -66,6 +66,7 @@ export async function sendLeadToSundayable(input: {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -78,5 +79,22 @@ export async function sendLeadToSundayable(input: {
   } catch (err) {
     console.error("[sundayable] ingest error:", err);
     return { ok: false };
+  }
+}
+
+/** Post one submission to a Google Sheets webhook. True only when it accepted it. */
+export async function postToSheets(url: string, payload: unknown): Promise<boolean> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) console.error(`[sheets] webhook failed ${res.status}`);
+    return res.ok;
+  } catch (err) {
+    console.error("[sheets] webhook error:", err);
+    return false;
   }
 }
