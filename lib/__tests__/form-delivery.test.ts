@@ -9,8 +9,8 @@ const request = { ...inquiry, propertyType: "condo", neighborhood: "richmond", s
 
 describe("form routes report the real delivery result", () => {
   beforeEach(() => {
-    vi.stubEnv("SUNDAYABLE_LEAD_API_KEY", "test-key");
-    vi.stubEnv("CONTACT_SHEETS_WEBHOOK_URL", "");
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("SITE_INQUIRY_TOKEN", "x".repeat(40));
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -26,18 +26,26 @@ describe("form routes report the real delivery result", () => {
     async (_name, route, body) => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response("Application not found", { status: 404 })));
       expect((await route(post(body))).status).toBe(502);
-      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 201 })));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ok:true,id:"accepted-1234"}), { status: 201 })));
       expect((await route(post(body))).status).toBe(200);
     },
   );
 
   it("contact: takes the home page form, which has no phone, and rejects an empty body", async () => {
-    vi.stubEnv("CONTACT_SHEETS_WEBHOOK_URL", "https://example.com/hook");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ok:true,id:"accepted-1234"}), { status: 200 })));
     const { phone: _phone, ...home } = inquiry;
     expect((await contact(post(home))).status).toBe(200);
     const empty = await contact(post({}));
     expect(empty.status).toBe(400);
     expect(await empty.json()).toEqual({ error: "missing fields" });
+  });
+
+  it("never sends a failed test authentication to the normal recipient", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const req = post(inquiry);
+    req.headers.set("x-form-test", "invalid");
+    expect((await contact(req)).status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
