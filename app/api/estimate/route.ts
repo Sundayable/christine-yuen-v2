@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { postToSheets, sendLeadToSundayable } from "@/lib/sundayable";
+import { submit } from "@/lib/inquiry";
+import { fields } from "@/lib/validation";
+export { GET } from "@/lib/inquiry";
 
 // TODO: fill in PRICE_PER_SQFT with current local market $/sqft.
 // Must match EstimatorForm.tsx neighborhood keys exactly.
@@ -29,7 +31,7 @@ function recompute(d: Record<string, string>): { low: number; mid: number; high:
 }
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
+  const body = fields(await req.json().catch(() => null));
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "invalid body" }, { status: 400 });
   }
@@ -41,8 +43,6 @@ export async function POST(req: Request) {
 
   const serverEstimate = recompute(body as Record<string, string>);
 
-  // TODO: once the realtor's domain email is set up, wire a transactional email
-  // send here (Brevo SDK using BREVO_API_KEY) so they get the lead in their inbox.
   const b = body as Record<string, string>;
   const source = `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://vancityhouses.com"}/value`;
   const fmtRange = serverEstimate
@@ -60,20 +60,6 @@ export async function POST(req: Request) {
     .filter(Boolean)
     .join("\n");
 
-  // Success only when one destination took the request (see ../contact/route.ts).
-  const results: Promise<boolean>[] = [
-    sendLeadToSundayable({ name, email, phone: b.phone, notes: estimateNotes }).then((r) => r.ok),
-  ];
-
-  const webhookUrl = process.env.ESTIMATE_SHEETS_WEBHOOK_URL ?? process.env.CONTACT_SHEETS_WEBHOOK_URL;
-  if (webhookUrl) {
-    const payload = { timestamp: new Date().toISOString(), source, formType: "estimate", ...body, serverEstimate };
-    results.push(postToSheets(webhookUrl, payload));
-  }
-
-  if (!(await Promise.all(results)).some(Boolean)) {
-    console.error("[estimate] request not delivered: no destination accepted it");
-    return NextResponse.json({ error: "not delivered" }, { status: 502 });
-  }
-  return NextResponse.json({ ok: true, estimate: serverEstimate });
+  const text = ["Name: " + name, "Email: " + email, "Phone: " + (b.phone || ""), estimateNotes].join("\n");
+  return submit(req, "vancity-estimate", "Vancity Estimate", text, email);
 }

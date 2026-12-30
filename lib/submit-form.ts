@@ -9,7 +9,7 @@ export async function submitForm(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
-    return res.ok;
+    return res.ok && (await res.json())?.ok === true;
   } catch (err) {
     console.error("form submit failed:", err);
     return false;

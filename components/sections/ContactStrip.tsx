@@ -14,7 +14,7 @@ export default function ContactStrip() {
     const form = e.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
     setStatus("sending");
-    const ok = await submitForm("/api/contact", data);
+    const ok = await submitForm("/api/contact", { ...data, source: "home" });
     setStatus(ok ? "success" : "error");
     if (ok) form.reset();
   }
