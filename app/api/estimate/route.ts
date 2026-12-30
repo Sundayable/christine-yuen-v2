@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sendLeadToSundayable } from "@/lib/sundayable";
+import { postToSheets, sendLeadToSundayable } from "@/lib/sundayable";
 
 // TODO: fill in PRICE_PER_SQFT with current local market $/sqft.
 // Must match EstimatorForm.tsx neighborhood keys exactly.
@@ -60,25 +60,20 @@ export async function POST(req: Request) {
     .filter(Boolean)
     .join("\n");
 
-  // Primary destination is Sundayable (the CRM). The Google Sheets webhook is
-  // optional/legacy — only attempted when a webhook URL is set, and never blocks
-  // the Sundayable ingest. Both awaited so serverless doesn't freeze early.
-  const tasks: Promise<unknown>[] = [
-    sendLeadToSundayable({ name, email, phone: b.phone, notes: estimateNotes }),
+  // Success only when one destination took the request (see ../contact/route.ts).
+  const results: Promise<boolean>[] = [
+    sendLeadToSundayable({ name, email, phone: b.phone, notes: estimateNotes }).then((r) => r.ok),
   ];
 
   const webhookUrl = process.env.ESTIMATE_SHEETS_WEBHOOK_URL ?? process.env.CONTACT_SHEETS_WEBHOOK_URL;
   if (webhookUrl) {
     const payload = { timestamp: new Date().toISOString(), source, formType: "estimate", ...body, serverEstimate };
-    tasks.push(
-      fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).catch((err) => console.error("estimate webhook failed:", err)),
-    );
+    results.push(postToSheets(webhookUrl, payload));
   }
 
-  await Promise.allSettled(tasks);
+  if (!(await Promise.all(results)).some(Boolean)) {
+    console.error("[estimate] request not delivered: no destination accepted it");
+    return NextResponse.json({ error: "not delivered" }, { status: 502 });
+  }
   return NextResponse.json({ ok: true, estimate: serverEstimate });
 }
